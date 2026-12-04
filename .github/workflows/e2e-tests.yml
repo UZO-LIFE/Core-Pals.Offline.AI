@@ -1,0 +1,226 @@
+name: E2E Tests (AWS Device Farm)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platform to test'
+        required: true
+        default: 'android'
+        type: choice
+        options:
+          - android
+          - ios
+          - both
+      all_models:
+        description: 'Run tests across all benchmark/E2E models'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-android:
+    if: ${{ github.event.inputs.platform == 'android' || github.event.inputs.platform == 'both' }}
+    runs-on: ubuntu-24.04
+    env:
+      ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'true'
+      RNLLAMA_SKIP_POSTINSTALL: '1'
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 4096
+          swap-size-mb: 1024
+          remove-dotnet: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: yarn install --frozen-lockfile
+
+      - name: Restore enriched-markdown native assets
+        run: INIT_CWD="$PWD" node node_modules/react-native-enriched-markdown/postinstall.mjs
+
+      - name: Derive the rnllama variant allowlist from the payload manifest
+        run: |
+          VARIANTS=$(node scripts/verify-android-payload.js --print-variants)
+          echo "ORG_GRADLE_PROJECT_rnllamaVariants=$VARIANTS" >> "$GITHUB_ENV"
+
+      - name: Set up the Hexagon SDK
+        uses: ./.github/actions/setup-hexagon-sdk
+
+      - name: Create google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+
+      - name: Create .env file
+        run: |
+          cat << EOF > .env
+          FIREBASE_FUNCTIONS_URL=${{ secrets.FIREBASE_FUNCTIONS_URL }}
+          APPCHECK_DEBUG_TOKEN_ANDROID=${{ secrets.APPCHECK_DEBUG_TOKEN_ANDROID }}
+          SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+          PALSHUB_API_BASE_URL=${{ secrets.PALSHUB_API_BASE_URL }}
+          GOOGLE_WEB_CLIENT_ID=${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_IOS_CLIENT_ID=${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+          ENABLE_PALSHUB_INTEGRATION=true
+          ENABLE_AUTHENTICATION=true
+          ENABLE_OFFLINE_MODE=true
+          EOF
+
+      - name: Build Android E2E APK
+        run: yarn android:build:e2e
+
+      - name: Run E2E tests on AWS Device Farm (Android)
+        working-directory: e2e
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION || 'us-west-2' }}
+          AWS_DEVICE_FARM_PROJECT_ARN: ${{ secrets.AWS_DEVICE_FARM_PROJECT_ARN }}
+          AWS_DEVICE_POOL_ARN_ANDROID: ${{ secrets.AWS_DEVICE_POOL_ARN_ANDROID }}
+        run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.event.inputs.all_models }}" = "true" ]; then
+            EXTRA_FLAGS="--all-models"
+          fi
+          yarn e2e:aws --platform android $EXTRA_FLAGS
+
+      - name: Upload E2E artifacts (Android)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts-android
+          path: e2e/device-farm-artifacts/
+          if-no-files-found: ignore
+
+  e2e-ios:
+    if: ${{ github.event.inputs.platform == 'ios' || github.event.inputs.platform == 'both' }}
+    runs-on: macos-26
+    env:
+      NODE_OPTIONS: '--max-old-space-size=8192'
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.4'
+
+      - name: Ensure Metal toolchain
+        run: |
+          if ! xcrun -sdk iphoneos metal -v >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: yarn install --frozen-lockfile
+
+      - name: Restore enriched-markdown native assets
+        run: INIT_CWD="$PWD" node node_modules/react-native-enriched-markdown/postinstall.mjs
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2.3'
+          bundler-cache: true
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: bundle exec pod install
+
+      - name: Create Env.xcconfig
+        run: |
+          cat << EOF > ios/Config/Env.xcconfig
+          GOOGLE_WEB_CLIENT_ID = ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          REVERSED_GOOGLE_IOS_CLIENT_ID = ${{ secrets.REVERSED_GOOGLE_IOS_CLIENT_ID }}
+          EOF
+
+      - name: Create GoogleService-Info.plist
+        env:
+          GOOGLE_SERVICES_PLIST: ${{ secrets.GOOGLE_SERVICES_PLIST }}
+        run: echo "$GOOGLE_SERVICES_PLIST" > ios/GoogleService-Info.plist
+
+      - name: Create .env file
+        run: |
+          cat << EOF > .env
+          FIREBASE_FUNCTIONS_URL=${{ secrets.FIREBASE_FUNCTIONS_URL }}
+          APPCHECK_DEBUG_TOKEN_IOS=${{ secrets.APPCHECK_DEBUG_TOKEN_IOS }}
+          SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+          PALSHUB_API_BASE_URL=${{ secrets.PALSHUB_API_BASE_URL }}
+          GOOGLE_WEB_CLIENT_ID=${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_IOS_CLIENT_ID=${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+          ENABLE_PALSHUB_INTEGRATION=true
+          ENABLE_AUTHENTICATION=true
+          ENABLE_OFFLINE_MODE=true
+          EOF
+
+      - name: Build iOS E2E IPA
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+          MATCH_GITHUB_TOKEN: ${{ secrets.MATCH_GITHUB_TOKEN }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+        run: yarn ios:build:ipa
+
+      - name: Run E2E tests on AWS Device Farm (iOS)
+        working-directory: e2e
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION || 'us-west-2' }}
+          AWS_DEVICE_FARM_PROJECT_ARN: ${{ secrets.AWS_DEVICE_FARM_PROJECT_ARN }}
+          AWS_DEVICE_POOL_ARN_IOS: ${{ secrets.AWS_DEVICE_POOL_ARN_IOS }}
+        run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.event.inputs.all_models }}" = "true" ]; then
+            EXTRA_FLAGS="--all-models"
+          fi
+          yarn e2e:aws --platform ios $EXTRA_FLAGS
+
+      - name: Upload E2E artifacts (iOS)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts-ios
+          path: e2e/device-farm-artifacts/
+          if-no-files-found: ignore

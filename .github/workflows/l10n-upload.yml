@@ -1,0 +1,45 @@
+# Weblate Translation Workflow Lifecycle:
+# 1. Source push: Changes to src/locales/en.json on main trigger this workflow
+#    to upload new source keys to Weblate (https://hosted.weblate.org/translate/pocketpal-ai).
+# 2. Translation: Community translators translate new keys on Weblate.
+# 3. PR back: Weblate automatically opens PRs back to this repo with updated
+#    locale files (configured in .weblate and Weblate project settings).
+#
+# Required GitHub Secret:
+# - WEBLATE_TOKEN: API token from Weblate with upload permissions for the project.
+#
+# Note: If WEBLATE_TOKEN is not configured or expires, sync-weblate.js logs a message
+# and exits cleanly (0) without failing CI.
+
+name: Upload translations to Weblate
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/locales/en.json'
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Upload to Weblate
+        env:
+          WEBLATE_TOKEN: ${{ secrets.WEBLATE_TOKEN }}
+        run: node scripts/sync-weblate.js upload

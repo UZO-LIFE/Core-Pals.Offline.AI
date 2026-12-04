@@ -1,0 +1,487 @@
+name: CI Pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      ios: ${{ steps.filter.outputs.ios }}
+      js: ${{ steps.filter.outputs.js }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect changed files
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            CHANGED=$(git diff --name-only HEAD~1 HEAD)
+          else
+            CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD || git diff --name-only HEAD~1 HEAD)
+          fi
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          ANDROID="false"
+          IOS="false"
+          JS="false"
+
+          if echo "$CHANGED" | grep -qE '^(android/|src/|App\.tsx|index\.js|package\.json|yarn\.lock|patches/|scripts/|\.github/)'; then
+            ANDROID="true"
+          fi
+          if echo "$CHANGED" | grep -qE '^(ios/|src/|App\.tsx|index\.js|package\.json|yarn\.lock|patches/|scripts/|\.github/)'; then
+            IOS="true"
+          fi
+          if echo "$CHANGED" | grep -qE '^(src/|__tests__/|__mocks__/|jest/|App\.tsx|index\.js|package\.json|yarn\.lock|tsconfig\.json|babel\.config\.js|jest\.config\.js|\.eslintrc\.js|scripts/|\.github/)'; then
+            JS="true"
+          fi
+
+          # Always run JS checks on PRs or if nothing matched specifically
+          if [ "$ANDROID" = "false" ] && [ "$IOS" = "false" ] && [ "$JS" = "false" ]; then
+            JS="true"
+          fi
+
+          echo "android=$ANDROID" >> "$GITHUB_OUTPUT"
+          echo "ios=$IOS" >> "$GITHUB_OUTPUT"
+          echo "js=$JS" >> "$GITHUB_OUTPUT"
+
+  build-and-test:
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.js == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: 'yarn'
+
+      - name: Cache node_modules
+        id: cache-node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('yarn.lock', 'patches/*.patch') }}
+
+      - name: Install dependencies
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        run: yarn install --frozen-lockfile
+
+      - name: Validate localization files
+        run: node scripts/validate-l10n.js
+
+      - name: Verify font assets
+        run: node scripts/verify-fonts.js
+
+      - name: Run linter
+        run: yarn lint
+
+      - name: Run typecheck
+        run: yarn typecheck
+
+      - name: Run tests
+        run: yarn test --coverage
+
+  perf:
+    needs: detect-changes
+    if: ${{ github.event_name == 'pull_request' && needs.detect-changes.outputs.js == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: 'yarn'
+
+      - name: Restore node_modules
+        id: cache-node-modules
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('yarn.lock', 'patches/*.patch') }}
+
+      - name: Install dependencies
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        run: yarn install --frozen-lockfile
+
+      - name: Compare render performance against base
+        run: yarn test:perf:compare "origin/${{ github.base_ref }}"
+
+      - name: Upload render-perf artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-perf
+          path: .reassure/
+          if-no-files-found: ignore
+
+  build-android:
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.android == 'true' }}
+    runs-on: ubuntu-24.04
+    env:
+      ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'true'
+      RNLLAMA_SKIP_POSTINSTALL: '1'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 4096
+          swap-size-mb: 1024
+          remove-dotnet: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: 'yarn'
+
+      - name: Install Yarn
+        run: corepack enable || npm install -g yarn@1.22.22
+
+      - name: Cache node_modules
+        id: cache-node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('yarn.lock', 'patches/*.patch') }}
+
+      - name: Install dependencies
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        run: yarn install --frozen-lockfile
+
+      - name: Restore enriched-markdown native assets
+        run: INIT_CWD="$PWD" node node_modules/react-native-enriched-markdown/postinstall.mjs
+
+      - name: Derive the rnllama variant allowlist from the payload manifest
+        run: |
+          VARIANTS=$(node scripts/verify-android-payload.js --print-variants)
+          echo "ORG_GRADLE_PROJECT_rnllamaVariants=$VARIANTS" >> "$GITHUB_ENV"
+
+      - name: Set up the Hexagon SDK
+        uses: ./.github/actions/setup-hexagon-sdk
+
+      - name: Set up ccache
+        uses: ./.github/actions/setup-ccache
+
+      - name: Cache llama.rn native build
+        uses: actions/cache@v4
+        with:
+          path: node_modules/llama.rn/android/.cxx
+          key: llama-cxx-${{ runner.os }}-${{ hashFiles('yarn.lock', 'patches/llama.rn*.patch') }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Create dummy google-services.json for CI
+        run: |
+          cat << 'EOF' > android/app/google-services.json
+          {
+            "project_info": {
+              "project_number": "123456789012",
+              "project_id": "pocketpal-ci-dummy",
+              "storage_bucket": "pocketpal-ci-dummy.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:123456789012:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.pocketpalai"
+                  }
+                },
+                "api_key": [{ "current_key": "dummy-api-key" }]
+              },
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:123456789012:android:1111111111111111111111",
+                  "android_client_info": {
+                    "package_name": "com.pocketpalai.e2e"
+                  }
+                },
+                "api_key": [{ "current_key": "dummy-api-key" }]
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+
+      - name: Create dummy keystore for CI
+        run: |
+          keytool -genkey -v \
+            -keystore android/app/pocketpal-release-key.keystore \
+            -alias pocketpal_key_alias \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass android-ci-pass \
+            -keypass android-ci-pass \
+            -dname "CN=CI, OU=CI, O=CI, L=CI, S=CI, C=US"
+
+      - name: Create dummy .env file for CI
+        run: |
+          cat << 'EOF' > .env
+          FIREBASE_FUNCTIONS_URL=https://example.com
+          SUPABASE_URL=https://example.supabase.co
+          SUPABASE_ANON_KEY=dummy-anon-key
+          PALSHUB_API_BASE_URL=https://palshub.ai
+          GOOGLE_WEB_CLIENT_ID=dummy-web-client-id.apps.googleusercontent.com
+          GOOGLE_IOS_CLIENT_ID=dummy-ios-client-id.apps.googleusercontent.com
+          APP_RELEASE_STORE_PASSWORD=android-ci-pass
+          APP_RELEASE_KEY_PASSWORD=android-ci-pass
+          ENABLE_PALSHUB_INTEGRATION=true
+          ENABLE_AUTHENTICATION=true
+          ENABLE_OFFLINE_MODE=true
+          EOF
+
+      - name: Build Android Release
+        run: |
+          cd android
+          ./gradlew assembleProdRelease --no-daemon 2>&1 | tee android-build.log
+
+      - name: ccache statistics
+        if: always()
+        run: ccache --show-stats || true
+
+      - name: Verify the variant allowlist reached the llama.rn build
+        run: |
+          grep -F -- "-DRNLLAMA_ANDROID_VARIANTS=$ORG_GRADLE_PROJECT_rnllamaVariants" android/android-build.log
+
+      - name: Verify the Android payload
+        run: |
+          node scripts/verify-android-payload.js \
+            --apk android/app/build/outputs/apk/prod/release/app-prod-release.apk \
+            --report payload-report.txt
+
+      - name: Verify prod APK has no automation-bridge code (DCE sanity check)
+        run: |
+          APK="android/app/build/outputs/apk/prod/release/app-prod-release.apk"
+          WORK=$(mktemp -d)
+          unzip -p "$APK" assets/index.android.bundle > "$WORK/index.android.bundle"
+          MARKERS=(
+            "AUTOMATION_BRIDGE"
+            "memory-snapshot-label"
+            "memory-snapshot-result"
+            "BENCH_RUN_MATRIX"
+            "bench-runner-screen-status"
+            "IAP_FAKE_STORE"
+            "IAP_API_BASE_OVERRIDE"
+            "PLUS_SHIP_OVERRIDE"
+            "PLUS_GATE_PROBE"
+          )
+          FAILED=0
+          for marker in "${MARKERS[@]}"; do
+            if grep -aqF "$marker" "$WORK/index.android.bundle"; then
+              echo "::error::Automation marker '$marker' leaked into prod APK bundle!"
+              FAILED=1
+            fi
+          done
+          rm -rf "$WORK"
+          exit $FAILED
+
+      - name: Verify the Plus store gate
+        run: |
+          scripts/verify-plus-gate.sh android/app/build/outputs/apk/prod/release/app-prod-release.apk --ungated
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-prod-release-apk
+          path: android/app/build/outputs/apk/prod/release/app-prod-release.apk
+
+  build-ios:
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.ios == 'true' }}
+    runs-on: macos-26
+    env:
+      NODE_OPTIONS: '--max-old-space-size=8192'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: 'yarn'
+
+      - name: Cache node_modules
+        id: cache-node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('yarn.lock', 'patches/*.patch') }}
+
+      - name: Install dependencies
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        run: yarn install --frozen-lockfile
+
+      - name: Restore enriched-markdown native assets
+        run: INIT_CWD="$PWD" node node_modules/react-native-enriched-markdown/postinstall.mjs
+
+      - name: Create Env.xcconfig
+        run: |
+          cat << 'EOF' > ios/Config/Env.xcconfig
+          GOOGLE_WEB_CLIENT_ID = dummy-web-client-id.apps.googleusercontent.com
+          REVERSED_GOOGLE_IOS_CLIENT_ID = com.googleusercontent.apps.dummy
+          EOF
+
+      - name: Create dummy .env file for CI
+        run: |
+          cat << 'EOF' > .env
+          FIREBASE_FUNCTIONS_URL=https://example.com
+          SUPABASE_URL=https://example.supabase.co
+          SUPABASE_ANON_KEY=dummy-anon-key
+          PALSHUB_API_BASE_URL=https://palshub.ai
+          GOOGLE_WEB_CLIENT_ID=dummy-web-client-id.apps.googleusercontent.com
+          GOOGLE_IOS_CLIENT_ID=dummy-ios-client-id.apps.googleusercontent.com
+          ENABLE_PALSHUB_INTEGRATION=true
+          ENABLE_AUTHENTICATION=true
+          ENABLE_OFFLINE_MODE=true
+          EOF
+
+      - name: Create dummy GoogleService-Info.plist for CI
+        run: |
+          cat << 'EOF' > ios/GoogleService-Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CLIENT_ID</key>
+            <string>123456789012-dummy.apps.googleusercontent.com</string>
+            <key>REVERSED_CLIENT_ID</key>
+            <string>com.googleusercontent.apps.123456789012-dummy</string>
+            <key>API_KEY</key>
+            <string>dummy-api-key</string>
+            <key>GCM_SENDER_ID</key>
+            <string>123456789012</string>
+            <key>PLIST_VERSION</key>
+            <string>1</string>
+            <key>BUNDLE_ID</key>
+            <string>ai.pocketpal</string>
+            <key>PROJECT_ID</key>
+            <string>pocketpal-ci-dummy</string>
+            <key>STORAGE_BUCKET</key>
+            <string>pocketpal-ci-dummy.appspot.com</string>
+            <key>IS_ADS_ENABLED</key>
+            <false/>
+            <key>IS_ANALYTICS_ENABLED</key>
+            <false/>
+            <key>IS_APPINVITE_ENABLED</key>
+            <false/>
+            <key>IS_GCM_ENABLED</key>
+            <false/>
+            <key>IS_SIGNIN_ENABLED</key>
+            <true/>
+            <key>GOOGLE_APP_ID</key>
+            <string>1:123456789012:ios:0000000000000000000000</string>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2.3'
+          bundler-cache: true
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: bundle exec pod install
+
+      - name: Select default Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.4.app/Contents/Developer || true
+          xcodebuild -version
+
+      - name: Ensure Metal toolchain
+        run: |
+          if ! xcrun -sdk iphoneos metal -v >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+
+      - name: Build iOS Release
+        run: |
+          xcodebuild \
+            -workspace ios/PocketPal.xcworkspace \
+            -scheme PocketPal \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Verify iOS payload
+        run: scripts/verify-ios-payload.sh ios/build/Build/Products/Release-iphoneos/PocketPal.app --require-marker
+
+      - name: Verify the Plus store gate
+        run: scripts/verify-plus-gate.sh ios/build/Build/Products/Release-iphoneos/PocketPal.app --ungated
+
+      - name: AMX scan (llama-rn, whisper-rn, app executable)
+        shell: bash -eo pipefail {0}
+        run: |
+          objdump=("$(brew --prefix llvm)/bin/llvm-objdump")
+          "${objdump[@]}" --version
+
+          scan() {
+            local counts
+            counts=$("${objdump[@]}" -d --mattr=+all "$1" | awk '
+              /<unknown>$/ {
+                raw++
+                if ($2 ~ /^00201[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$/) amx++
+              }
+              END { printf "%d %d\n", raw + 0, amx + 0 }
+            ')
+            read -r raw amx <<<"$counts"
+            printf '%s: %d <unknown>, %d in AMX opcode space\n' "$1" "$raw" "$amx"
+          }
+
+          printf '.inst 0x00201220\n' | xcrun clang -arch arm64 -x assembler -c - -o "$RUNNER_TEMP/amx.o"
+          scan "$RUNNER_TEMP/amx.o"
+          test "$amx" -gt 0
+
+          for lib in llama-rn/libllama-rn.a whisper-rn/libwhisper-rn.a PocketPal.app/PocketPal; do
+            lib="ios/build/Build/Products/Release-iphoneos/$lib"
+            test -f "$lib"
+            scan "$lib"
+            test "$amx" -eq 0
+          done
+
+      - name: Symbol overlap (llama-rn, whisper-rn)
+        run: |
+          products=ios/build/Build/Products/Release-iphoneos
+          scripts/verify-ios-symbol-overlap.sh --self-test "$products/llama-rn/libllama-rn.a" "$products/whisper-rn/libwhisper-rn.a"

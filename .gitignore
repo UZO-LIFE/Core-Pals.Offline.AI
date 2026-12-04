@@ -114,3 +114,12 @@ android/android-build.log
 # screenshot inventories). Live in the dev-team repo and are sometimes
 # synced into the worktree for local reference; never committed here.
 workflows/
+
+# Keep GitHub Actions workflows under version control
+!.github/workflows/
+!.github/workflows/*.yml
+
+# Private Core-Pals release signing key
+/Core-Pals-Release-Key.p12
+
+/google-services.json
