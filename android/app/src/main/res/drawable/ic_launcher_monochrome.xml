@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="168"
+    android:viewportHeight="168">
+    <group
+        android:translateX="28"
+        android:translateY="28">
+        <group
+            android:name="pal">
+            <group
+                android:translateX="56"
+                android:translateY="56">
+                <group
+                    android:scaleX="0.39"
+                    android:scaleY="0.39">
+                    <group
+                        android:translateX="-128"
+                        android:translateY="-128">
+                        <path
+                            android:name="link-ring"
+                            android:fillColor="#FFFFFF"
+                            android:fillType="evenOdd"
+                            android:pathData="M104 40c-35 0 -64 29 -64 64v48c0 35 29 64 64 64h34l-34 -40h0c-13 0 -24 -11 -24 -24v-48c0 -13 11 -24 24 -24h0l34 -40h-34zm48 0h-34l34 40h0c13 0 24 11 24 24v48c0 13 -11 24 -24 24h0l-34 40h34c35 0 64 -29 64 -64v-48c0 -35 -29 -64 -64 -64z" />
+                        <path
+                            android:name="core"
+                            android:fillColor="#FFFFFF"
+                            android:fillType="evenOdd"
+                            android:pathData="M128 86l42 42 -42 42 -42 -42 42 -42z" />
+                    </group>
+                </group>
+            </group>
+        </group>
+    </group>
+</vector>

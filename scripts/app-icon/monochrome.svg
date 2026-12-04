@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 168 168">
+  <g id="pal">
+    <g transform="translate(56 56)">
+      <g transform="scale(0.39)">
+        <g transform="translate(-128 -128)">
+          <path id="link-ring" d="M104 40c-35 0 -64 29 -64 64v48c0 35 29 64 64 64h34l-34 -40h0c-13 0 -24 -11 -24 -24v-48c0 -13 11 -24 24 -24h0l34 -40h-34zm48 0h-34l34 40h0c13 0 24 11 24 24v48c0 13 -11 24 -24 24h0l-34 40h34c35 0 64 -29 64 -64v-48c0 -35 -29 -64 -64 -64z" fill="#FFFFFF" fill-rule="evenodd"/>
+          <path id="core" d="M128 86l42 42 -42 42 -42 -42 42 -42z" fill="#FFFFFF" fill-rule="evenodd"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
