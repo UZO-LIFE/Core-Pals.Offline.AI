@@ -14,14 +14,14 @@ Chat with language models, give them a voice, and let them use tools — all on-
 <a href="#get-the-app">Get the app</a> ·
 <a href="https://pocketpal.dev/leaderboard">Leaderboard</a> ·
 <a href="https://palshub.ai/">PalsHub</a> ·
-<a href="https://github.com/UZO-LIFE/Core-Pals.AI/discussions">Discussions</a>
+<a href="https://github.com/UZO-LIFE/Core-Pals.Offline.AI/discussions">Discussions</a>
 
 <br/>
 
-[![Latest release](https://img.shields.io/github/v/release/UZO-LIFE/Core-Pals.AI?sort=semver)](https://github.com/UZO-LIFE/Core-Pals.AI/releases)
-[![License: MIT](https://img.shields.io/github/license/UZO-LIFE/Core-Pals.AI)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/UZO-LIFE/Core-Pals.AI)](https://github.com/UZO-LIFE/Core-Pals.AI/stargazers)
-[![Open issues](https://img.shields.io/github/issues/UZO-LIFE/Core-Pals.AI)](https://github.com/UZO-LIFE/Core-Pals.AI/issues)
+[![Latest release](https://img.shields.io/github/v/release/UZO-LIFE/Core-Pals.Offline.AI?sort=semver)](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/releases)
+[![License: MIT](https://img.shields.io/github/license/UZO-LIFE/Core-Pals.Offline.AI)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/UZO-LIFE/Core-Pals.Offline.AI)](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/stargazers)
+[![Open issues](https://img.shields.io/github/issues/UZO-LIFE/Core-Pals.Offline.AI)](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/issues)
 
 </div>
 
@@ -66,7 +66,7 @@ Most AI apps are a thin window onto someone else's server — every message you 
 
 ## Get the app
 
-Download releases from [GitHub Releases](https://github.com/UZO-LIFE/Core-Pals.AI/releases) or [build from source](#for-developers).
+Download releases from [GitHub Releases](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/releases) or [build from source](#for-developers).
 
 **Three steps to your first chat:**
 
@@ -188,8 +188,8 @@ See the [React Native environment setup](https://reactnative.dev/docs/set-up-you
 ### Clone, install & run
 
 ```bash
-git clone https://github.com/UZO-LIFE/Core-Pals.AI
-cd Core-Pals.AI
+git clone https://github.com/UZO-LIFE/Core-Pals.Offline.AI
+cd Core-Pals.Offline.AI
 
 nvm use                       # match the pinned Node version
 yarn install                  # install JS dependencies
@@ -305,12 +305,12 @@ Please read the [Contributing Guidelines](CONTRIBUTING.md) and [Code of Conduct]
 
 - **Tool use expansion** — grow the Talents catalog and deepen the agentic loop so Pals can do more, fully on-device.
 
-Have an idea or found a bug? [Open an issue](https://github.com/UZO-LIFE/Core-Pals.AI/issues/new/choose) or start a [discussion](https://github.com/UZO-LIFE/Core-Pals.AI/discussions).
+Have an idea or found a bug? [Open an issue](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/issues/new/choose) or start a [discussion](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/discussions).
 
 ## Community & support
 
-- 💬 **Questions & ideas** — [GitHub Discussions](https://github.com/UZO-LIFE/Core-Pals.AI/discussions)
-- 🐛 **Bugs & requests** — [GitHub Issues](https://github.com/UZO-LIFE/Core-Pals.AI/issues/new/choose)
+- 💬 **Questions & ideas** — [GitHub Discussions](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/discussions)
+- 🐛 **Bugs & requests** — [GitHub Issues](https://github.com/UZO-LIFE/Core-Pals.Offline.AI/issues/new/choose)
 - 🛠️ **Maintainer** — [UZO-LIFE](https://github.com/UZO-LIFE)
 
 ## License
