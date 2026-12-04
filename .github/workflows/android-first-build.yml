@@ -1,3 +1,4 @@
+
 name: Core-Pals Android Test Build
 
 on:
@@ -35,7 +36,13 @@ jobs:
 
       - name: Install Android build tools
         run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+
+      - name: Fix Android 37 platform directory
+        run: |
+          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+          fi
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
