@@ -1,0 +1,83 @@
+
+name: Core-Pals Firebase Secret Validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate_firebase_secret:
+    name: Validate Firebase configuration secret
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Validate GOOGLE_SERVICES_JSON
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+
+          raw = os.environ.get("GOOGLE_SERVICES_JSON", "")
+
+          if not raw.strip():
+              raise SystemExit(
+                  "::error::GOOGLE_SERVICES_JSON is missing or empty."
+              )
+
+          try:
+              data = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              trailing = raw[exc.pos:]
+              raise SystemExit(
+                  "::error::Invalid JSON. "
+                  f"Line {exc.lineno}, column {exc.colno}, "
+                  f"character {exc.pos}. "
+                  f"Characters remaining: {len(trailing)}. "
+                  "Secret contents were not printed."
+              )
+
+          if not isinstance(data, dict):
+              raise SystemExit("::error::JSON root must be an object.")
+
+          project_id = data.get("project_info", {}).get("project_id")
+
+          if project_id != "core-pals":
+              raise SystemExit(
+                  "::error::Firebase project ID mismatch."
+              )
+
+          clients = data.get("client")
+
+          if not isinstance(clients, list):
+              raise SystemExit(
+                  "::error::Firebase client field must be an array."
+              )
+
+          packages = []
+
+          for client in clients:
+              if not isinstance(client, dict):
+                  continue
+
+              info = client.get("client_info", {})
+              android = info.get("android_client_info", {})
+              packages.append(android.get("package_name"))
+
+          expected = "com.uzolife.corepals"
+
+          if expected not in packages:
+              raise SystemExit(
+                  "::error::Android package ID mismatch."
+              )
+
+          print("PASS: Valid JSON.")
+          print("PASS: Firebase project is core-pals.")
+          print("PASS: Android package is com.uzolife.corepals.")
+          PY
+          
