@@ -241,7 +241,7 @@ jobs:
         run: |
           keytool -genkey -v \
             -keystore android/app/pocketpal-release-key.keystore \
-            -alias pocketpal_key_alias \
+            -alias corepals_release_key \
             -keyalg RSA \
             -keysize 2048 \
             -validity 10000 \
@@ -485,3 +485,4 @@ jobs:
         run: |
           products=ios/build/Build/Products/Release-iphoneos
           scripts/verify-ios-symbol-overlap.sh --self-test "$products/llama-rn/libllama-rn.a" "$products/whisper-rn/libwhisper-rn.a"
+          
