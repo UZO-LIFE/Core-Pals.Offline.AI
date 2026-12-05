@@ -196,6 +196,8 @@ jobs:
           KEYSTORE="android/app/pocketpal-release-key.keystore"
           ALIAS="corepals_release_key"
 
+          trap 'rm -f /tmp/corepals-signing-check.csr /tmp/corepals-keystore-check.txt' EXIT
+
           if [ -z "${APP_RELEASE_STORE_PASSWORD:-}" ]; then
             echo "::error::APP_RELEASE_STORE_PASSWORD is missing or empty."
             exit 1
@@ -206,18 +208,12 @@ jobs:
             exit 1
           fi
 
-          echo "Checking PKCS12 password compatibility..."
-
-          if [ "$APP_RELEASE_STORE_PASSWORD" != "$APP_RELEASE_KEY_PASSWORD" ]; then
-            echo "::error::For this PKCS12 keystore, the store and key passwords must match."
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "::error::Release keystore is missing or empty."
             exit 1
           fi
 
-          echo "PASS: Store and key passwords match."
-
-          test -s "$KEYSTORE"
-
-          echo "Checking keystore password and alias..."
+          echo "Checking keystore password and release alias..."
 
           keytool -list \
             -keystore "$KEYSTORE" \
@@ -232,20 +228,22 @@ jobs:
 
           echo "PASS: Keystore opens and the release alias contains a private key."
 
-          echo "Checking private-key accessibility..."
-
-          trap 'rm -f /tmp/corepals-signing-check.csr /tmp/corepals-keystore-check.txt' EXIT
+          echo "Checking private-key password..."
 
           keytool -certreq \
             -keystore "$KEYSTORE" \
             -storepass "$APP_RELEASE_STORE_PASSWORD" \
+            -keypass "$APP_RELEASE_KEY_PASSWORD" \
             -alias "$ALIAS" \
             -file /tmp/corepals-signing-check.csr \
             >/dev/null
 
-          test -s /tmp/corepals-signing-check.csr
+          if [ ! -s /tmp/corepals-signing-check.csr ]; then
+            echo "::error::Private-key validation did not produce a certificate request."
+            exit 1
+          fi
 
-          echo "PASS: Private key is accessible."
+          echo "PASS: Private key is accessible with the configured key password."
           echo "PASS: Release signing credentials are ready for Gradle."
 
       - name: Create production environment file
