@@ -354,11 +354,19 @@ jobs:
             echo "::warning::GOOGLE_WEB_CLIENT_ID is empty; Google Sign-In may not work."
           fi
 
-      - name: Set up Ruby and install Fastlane
+      - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.2.3'
-          bundler-cache: true
+          ruby-version: '3.2.11'
+          bundler-cache: false
+
+      - name: Update Ruby lockfile and install Fastlane dependencies
+        run: |
+          set -euo pipefail
+          ruby --version
+          bundle --version
+          bundle lock --ruby
+          bundle install --jobs 4 --retry 3
 
       - name: Build signed production APK with Fastlane
         working-directory: android
@@ -483,3 +491,4 @@ jobs:
             android/app/build/outputs/apk/prod/release/app-prod-release.apk
             android/app/build/outputs/apk/prod/release/app-prod-release.apk.sha256
             android-payload-release-report.txt
+            
