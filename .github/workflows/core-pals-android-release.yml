@@ -14,11 +14,6 @@ jobs:
       RNLLAMA_SKIP_POSTINSTALL: '1'
 
     steps:
-      - name: Check out code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
         with:
@@ -27,6 +22,11 @@ jobs:
           remove-dotnet: 'true'
           remove-haskell: 'true'
           remove-codeql: 'true'
+
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Free additional disk space
         run: |
