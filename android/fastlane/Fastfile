@@ -2,15 +2,17 @@ default_platform :android
 
 platform :android do
   private_lane :write_google_services do
+    android_dir = File.expand_path("..", __dir__)
+
     File.write(
-      File.join(File.expand_path('..', Dir.pwd), "app/google-services.json"),
+      File.join(android_dir, "app/google-services.json"),
       ENV["GOOGLE_SERVICES_JSON"]
     )
   end
 
   desc "Build the Android release APK for the GitHub Release"
   lane :build_android_apk do
-    android_dir = File.expand_path('..', Dir.pwd)
+    android_dir = File.expand_path("..", __dir__)
     write_google_services
 
     # flavor: "prod" is MANDATORY — task: "assemble" is a gradle meta-task
@@ -38,7 +40,7 @@ platform :android do
 
   desc "Build the Android release AAB for Google Play"
   lane :build_android_aab do
-    android_dir = File.expand_path('..', Dir.pwd)
+    android_dir = File.expand_path("..", __dir__)
     write_google_services
 
     # Build Bundle for Play Store (same reasoning — pin to prod flavor).
@@ -62,7 +64,7 @@ platform :android do
 
   desc "Upload the built Android bundle to the Alpha track"
   lane :upload_android_alpha do
-    android_dir = File.expand_path('..', Dir.pwd)
+    android_dir = File.expand_path("..", __dir__)
     aab = File.join(android_dir, "app/build/outputs/bundle/prodRelease/app-prod-release.aab")
 
     sh(File.expand_path("../../scripts/verify-plus-gate.sh", Dir.pwd), aab, "--gated")
