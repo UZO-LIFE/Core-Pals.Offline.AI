@@ -40,12 +40,11 @@ jobs:
 
       - name: Install dependencies
         id: install
-        continue-on-error: true
         run: yarn install --frozen-lockfile
 
       - name: Check files after dependency installation
-        if: always()
         run: |
+          set -eu
           echo "CHECKPOINT: after yarn install"
           echo "Install outcome: ${{ steps.install.outcome }}"
           ls -la scripts
@@ -56,13 +55,12 @@ jobs:
 
       - name: Restore enriched-markdown assets
         id: markdown
-        if: steps.install.outcome == 'success'
-        continue-on-error: true
         run: npm rebuild react-native-enriched-markdown
 
       - name: Final file check
         if: always()
         run: |
+          set -eu
           echo "CHECKPOINT: final"
           echo "Install: ${{ steps.install.outcome }}"
           echo "Markdown rebuild: ${{ steps.markdown.outcome }}"
