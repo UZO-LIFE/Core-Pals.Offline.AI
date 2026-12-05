@@ -215,6 +215,11 @@ jobs:
             exit 1
           fi
 
+          if [ "$APP_RELEASE_STORE_PASSWORD" != "$APP_RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::PKCS12 keystore requires APP_RELEASE_STORE_PASSWORD and KEYSTORE_PASSWORD to be identical."
+            exit 1
+          fi
+
           if [ ! -s "$KEYSTORE" ]; then
             echo "::error::Release keystore is missing or empty."
             exit 1
@@ -478,4 +483,3 @@ jobs:
             android/app/build/outputs/apk/prod/release/app-prod-release.apk
             android/app/build/outputs/apk/prod/release/app-prod-release.apk.sha256
             android-payload-release-report.txt
-            
