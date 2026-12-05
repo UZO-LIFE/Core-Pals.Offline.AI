@@ -193,6 +193,9 @@ jobs:
         run: |
           set -euo pipefail
 
+          KEYSTORE="android/app/pocketpal-release-key.keystore"
+          ALIAS="corepals_release_key"
+
           if [ -z "${APP_RELEASE_STORE_PASSWORD:-}" ]; then
             echo "::error::APP_RELEASE_STORE_PASSWORD is missing or empty."
             exit 1
@@ -203,55 +206,47 @@ jobs:
             exit 1
           fi
 
-          KEYSTORE="android/app/pocketpal-release-key.keystore"
+          echo "Checking PKCS12 password compatibility..."
 
-          echo "Checking keystore and store password..."
-
-          if ! keytool -list \
-            -keystore "$KEYSTORE" \
-            -storepass "$APP_RELEASE_STORE_PASSWORD" \
-            >/dev/null 2>keytool-store-error.txt; then
-            echo "::error::The keystore could not be opened. Check the store password and keystore file."
-            cat keytool-store-error.txt
+          if [ "$APP_RELEASE_STORE_PASSWORD" != "$APP_RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::For this PKCS12 keystore, the store and key passwords must match."
             exit 1
           fi
 
-          echo "PASS: Store password opens the keystore."
+          echo "PASS: Store and key passwords match."
 
-          echo "Checking release alias..."
+          test -s "$KEYSTORE"
 
-          if ! keytool -list \
+          echo "Checking keystore password and alias..."
+
+          keytool -list \
             -keystore "$KEYSTORE" \
             -storepass "$APP_RELEASE_STORE_PASSWORD" \
-            -alias corepals_release_key \
-            >/dev/null 2>keytool-alias-error.txt; then
-            echo "::error::Alias corepals_release_key was not found."
-            echo "Available aliases:"
-            keytool -list \
-              -keystore "$KEYSTORE" \
-              -storepass "$APP_RELEASE_STORE_PASSWORD" || true
-            cat keytool-alias-error.txt
+            -alias "$ALIAS" \
+            -v > /tmp/corepals-keystore-check.txt
+
+          if ! grep -q "Entry type: PrivateKeyEntry" /tmp/corepals-keystore-check.txt; then
+            echo "::error::The release alias is not a private-key entry."
             exit 1
           fi
 
-          echo "PASS: Release alias exists."
+          echo "PASS: Keystore opens and the release alias contains a private key."
 
-          echo "Checking private-key password and key access..."
+          echo "Checking private-key accessibility..."
 
-          if ! keytool -certreq \
+          trap 'rm -f /tmp/corepals-signing-check.csr /tmp/corepals-keystore-check.txt' EXIT
+
+          keytool -certreq \
             -keystore "$KEYSTORE" \
             -storepass "$APP_RELEASE_STORE_PASSWORD" \
-            -keypass "$APP_RELEASE_KEY_PASSWORD" \
-            -alias corepals_release_key \
+            -alias "$ALIAS" \
             -file /tmp/corepals-signing-check.csr \
-            >/dev/null 2>keytool-key-error.txt; then
-            echo "::error::The private key could not be accessed with the supplied credentials."
-            cat keytool-key-error.txt
-            exit 1
-          fi
+            >/dev/null
 
-          rm -f /tmp/corepals-signing-check.csr
-          echo "PASS: Store password, alias, and private-key access validated."
+          test -s /tmp/corepals-signing-check.csr
+
+          echo "PASS: Private key is accessible."
+          echo "PASS: Release signing credentials are ready for Gradle."
 
       - name: Create production environment file
         env:
