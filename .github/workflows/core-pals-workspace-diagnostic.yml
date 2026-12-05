@@ -11,6 +11,7 @@ jobs:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
         with:
+          build-mount-path: /home/runner/work
           root-reserve-mb: 2048
           swap-size-mb: 1024
           remove-dotnet: 'true'
@@ -28,6 +29,7 @@ jobs:
           echo "CHECKPOINT: after checkout"
           pwd
           git rev-parse --short HEAD
+          df -h
           ls -la scripts
           test -s scripts/verify-android-payload.js
           test -s scripts/verify-plus-gate.sh
@@ -38,6 +40,14 @@ jobs:
         with:
           node-version: '22.21.0'
 
+      - name: Check disk after Node installation
+        run: |
+          set -eu
+          echo "CHECKPOINT: after Node installation"
+          node --version
+          npm --version
+          df -h
+
       - name: Install dependencies
         id: install
         run: yarn install --frozen-lockfile
@@ -47,6 +57,7 @@ jobs:
           set -eu
           echo "CHECKPOINT: after yarn install"
           echo "Install outcome: ${{ steps.install.outcome }}"
+          df -h
           ls -la scripts
           git status --short -- scripts
           test -s scripts/verify-android-payload.js
@@ -64,6 +75,7 @@ jobs:
           echo "CHECKPOINT: final"
           echo "Install: ${{ steps.install.outcome }}"
           echo "Markdown rebuild: ${{ steps.markdown.outcome }}"
+          df -h
           ls -la scripts
           git status --short -- scripts
           test -s scripts/verify-android-payload.js
