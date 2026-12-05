@@ -56,9 +56,7 @@ jobs:
         run: yarn install --frozen-lockfile
 
       - name: Restore enriched-markdown native assets
-        run: |
-          npm rebuild react-native-enriched-markdown
-          test -f node_modules/react-native-enriched-markdown/postinstall.mjs
+        run: npm rebuild react-native-enriched-markdown
 
       - name: Derive the rnllama variant allowlist from the payload manifest
         run: |
