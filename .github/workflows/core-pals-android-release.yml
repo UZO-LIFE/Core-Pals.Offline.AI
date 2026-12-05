@@ -26,18 +26,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Follow the successful Core-Pals test-build preparation.
-      # Do not mount a new filesystem over /home/runner/work.
       - name: Free runner disk space
         run: |
           set -euo pipefail
           echo "Disk before cleanup:"
           df -h /
-
           sudo rm -rf /usr/share/dotnet
           sudo rm -rf /opt/ghc
           sudo rm -rf /opt/hostedtoolcache
-
           echo "Disk after cleanup:"
           df -h /
 
@@ -95,7 +91,11 @@ jobs:
           test -s scripts/verify-plus-gate.sh
           test -s scripts/android-payload-manifest.json
           test -s android/gradlew
+          test -s android/fastlane/Fastfile
+          test -s Gemfile
+          test -s Gemfile.lock
           test -s .github/actions/setup-hexagon-sdk/action.yml
+          test -s .github/actions/setup-ccache/action.yml
 
       - name: Install project dependencies
         run: yarn install --frozen-lockfile
@@ -152,7 +152,6 @@ jobs:
                     .get("package_name")
               for client in data.get("client", [])
           ]
-
           expected = "com.uzolife.corepals"
           if expected not in package_names:
               raise SystemExit(
@@ -214,7 +213,6 @@ jobs:
           fi
 
           echo "Checking keystore password and release alias..."
-
           keytool -list \
             -keystore "$KEYSTORE" \
             -storepass "$APP_RELEASE_STORE_PASSWORD" \
@@ -227,7 +225,6 @@ jobs:
           fi
 
           echo "PASS: Keystore opens and the release alias contains a private key."
-
           echo "Checking private-key password..."
 
           keytool -certreq \
@@ -244,7 +241,7 @@ jobs:
           fi
 
           echo "PASS: Private key is accessible with the configured key password."
-          echo "PASS: Release signing credentials are ready for Gradle."
+          echo "PASS: Release signing credentials are ready for Fastlane."
 
       - name: Create production environment file
         env:
@@ -269,7 +266,7 @@ jobs:
               "PALSHUB_API_BASE_URL": os.environ.get("PALSHUB_API_BASE_URL", ""),
               "GOOGLE_WEB_CLIENT_ID": os.environ.get("GOOGLE_WEB_CLIENT_ID", ""),
               "GOOGLE_IOS_CLIENT_ID": os.environ.get("GOOGLE_IOS_CLIENT_ID", ""),
-              "APP_URL": "pocketpal://app",
+              "APP_URL": "pocketpal://hub",
               "APP_RELEASE_STORE_PASSWORD": os.environ.get("APP_RELEASE_STORE_PASSWORD", ""),
               "APP_RELEASE_KEY_PASSWORD": os.environ.get("APP_RELEASE_KEY_PASSWORD", ""),
               "ENABLE_PALSHUB_INTEGRATION": "true",
@@ -281,8 +278,10 @@ jobs:
               if "\n" in value or "\r" in value:
                   raise SystemExit(f"::error::{key} contains a newline and cannot be written safely.")
 
-          content = "".join(f"{key}={value}\n" for key, value in values.items())
-          Path(".env").write_text(content, encoding="utf-8")
+          Path(".env").write_text(
+              "".join(f"{key}={value}\n" for key, value in values.items()),
+              encoding="utf-8",
+          )
           print("Production .env file created without printing secret values.")
           PY
 
@@ -295,67 +294,52 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           set -euo pipefail
-
           if [ -z "${FIREBASE_FUNCTIONS_URL:-}" ]; then
             echo "::warning::FIREBASE_FUNCTIONS_URL is empty; the app's configured fallback will be used."
           fi
-
           if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
             echo "::warning::Supabase credentials are incomplete; authentication and Supabase-backed features will not be configured."
           fi
-
           if [ -z "${PALSHUB_API_BASE_URL:-}" ]; then
             echo "::warning::PALSHUB_API_BASE_URL is empty; PalsHub API requests will not be configured."
           fi
-
           if [ -z "${GOOGLE_WEB_CLIENT_ID:-}" ]; then
             echo "::warning::GOOGLE_WEB_CLIENT_ID is empty; Google Sign-In may not work."
           fi
 
-      - name: Verify release build settings
-        run: |
-          set -euo pipefail
+      - name: Set up Ruby and install Fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2.3'
+          bundler-cache: true
 
-          test "$ORG_GRADLE_PROJECT_rnllamaBuildFromSource" = "true"
-          test -n "${ORG_GRADLE_PROJECT_rnllamaVariants:-}"
-
-          echo "Node: $(node --version)"
-          echo "Yarn: $(yarn --version)"
-          echo "Java:"
-          java -version
-          echo "Android SDK: $ANDROID_HOME"
-          echo "Disk before native build:"
-          df -h /
-
-      - name: Build signed production APK
+      - name: Build signed production APK with Fastlane
         working-directory: android
         env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          KEYSTORE_PASSWORD: ${{ secrets.APP_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: corepals_release_key
+          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           PLUS_STORE_GATE: 'false'
         run: |
           set -euo pipefail
-          ./gradlew assembleProdRelease --no-daemon --stacktrace \
-            2>&1 | tee android-build.log
+          bundle exec fastlane build_android_apk 2>&1 | tee android-build.log
 
       - name: Verify llama.rn variant allowlist
         run: |
           set -euo pipefail
-
           VARIANTS="$(node scripts/verify-android-payload.js --print-variants)"
-
-          if ! grep -qF "Building rnllama variants: $VARIANTS" \
-            android/android-build.log; then
+          if ! grep -qF "Building rnllama variants: $VARIANTS" android/android-build.log; then
             echo "::error::The native build did not report the required llama.rn variant list."
             echo "Expected: $VARIANTS"
             grep -F "rnllama variants" android/android-build.log || true
             exit 1
           fi
-
           echo "The native build reported the required variant list."
 
       - name: Verify production APK and package identity
         run: |
           set -euo pipefail
-
           APK="android/app/build/outputs/apk/prod/release/app-prod-release.apk"
           test -s "$APK"
 
@@ -363,7 +347,6 @@ jobs:
             | grep -F "package: name='com.uzolife.corepals'"
 
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
-
           echo "Production APK exists, has the expected package ID and passes signature verification."
 
       - name: Verify Android native payload
@@ -383,14 +366,11 @@ jobs:
       - name: Verify E2E-only code is absent from production APK
         run: |
           set -euo pipefail
-
           APK="android/app/build/outputs/apk/prod/release/app-prod-release.apk"
           WORK="$(mktemp -d)"
           trap 'rm -rf "$WORK"' EXIT
 
-          unzip -p "$APK" assets/index.android.bundle \
-            > "$WORK/index.android.bundle"
-
+          unzip -p "$APK" assets/index.android.bundle > "$WORK/index.android.bundle"
           test -s "$WORK/index.android.bundle"
 
           MARKERS=(
@@ -416,15 +396,13 @@ jobs:
           if [ "$FAILED" -ne 0 ]; then
             exit 1
           fi
-
           echo "No known E2E-only markers were found in the production bundle."
 
       - name: Generate APK SHA-256 checksum
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/prod/release/app-prod-release.apk"
-          sha256sum "$APK" \
-            | tee "$APK.sha256"
+          sha256sum "$APK" | tee "$APK.sha256"
 
       - name: Upload Android build log
         if: always()
