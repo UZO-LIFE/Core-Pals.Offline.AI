@@ -8,6 +8,15 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 2048
+          swap-size-mb: 1024
+          remove-dotnet: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+
       - name: Check out code
         uses: actions/checkout@v4
         with:
@@ -19,24 +28,6 @@ jobs:
           echo "CHECKPOINT: after checkout"
           pwd
           git rev-parse --short HEAD
-          ls -la scripts
-          test -s scripts/verify-android-payload.js
-          test -s scripts/verify-plus-gate.sh
-          test -s scripts/android-payload-manifest.json
-
-      - name: Maximize build space
-        uses: easimon/maximize-build-space@master
-        with:
-          root-reserve-mb: 2048
-          swap-size-mb: 1024
-          remove-dotnet: 'true'
-          remove-haskell: 'true'
-          remove-codeql: 'true'
-
-      - name: Check files after disk-space action
-        run: |
-          set -eu
-          echo "CHECKPOINT: after disk-space action"
           ls -la scripts
           test -s scripts/verify-android-payload.js
           test -s scripts/verify-plus-gate.sh
@@ -80,3 +71,4 @@ jobs:
           test -s scripts/verify-android-payload.js
           test -s scripts/verify-plus-gate.sh
           test -s scripts/android-payload-manifest.json
+          
