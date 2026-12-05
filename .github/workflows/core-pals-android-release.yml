@@ -200,8 +200,10 @@ jobs:
 
           KEYSTORE="android/app/pocketpal-release-key.keystore"
           ALIAS="corepals_release_key"
+          CHECK_FILE="/tmp/corepals-keystore-check.txt"
+          CSR_FILE="/tmp/corepals-signing-check.csr"
 
-          trap 'rm -f /tmp/corepals-signing-check.csr /tmp/corepals-keystore-check.txt' EXIT
+          trap 'rm -f "$CHECK_FILE" "$CSR_FILE"' EXIT
 
           if [ -z "${APP_RELEASE_STORE_PASSWORD:-}" ]; then
             echo "::error::APP_RELEASE_STORE_PASSWORD is missing or empty."
@@ -218,36 +220,70 @@ jobs:
             exit 1
           fi
 
-          echo "Checking keystore password and release alias..."
-          keytool -list \
+          echo "Step 1/3: Checking whether the keystore opens..."
+
+          if ! keytool -list \
             -keystore "$KEYSTORE" \
             -storepass "$APP_RELEASE_STORE_PASSWORD" \
-            -alias "$ALIAS" \
-            -v > /tmp/corepals-keystore-check.txt
-
-          if ! grep -q "Entry type: PrivateKeyEntry" /tmp/corepals-keystore-check.txt; then
-            echo "::error::The release alias is not a private-key entry."
+            > "$CHECK_FILE" 2>&1; then
+            echo "::error::The keystore could not be opened with APP_RELEASE_STORE_PASSWORD."
+            echo "Keytool diagnostic:"
+            cat "$CHECK_FILE"
             exit 1
           fi
 
-          echo "PASS: Keystore opens and the release alias contains a private key."
-          echo "Checking private-key password..."
+          echo "PASS: The keystore opened successfully."
 
-          keytool -certreq \
+          echo "Step 2/3: Checking the release alias..."
+
+          if ! keytool -list \
+            -keystore "$KEYSTORE" \
+            -storepass "$APP_RELEASE_STORE_PASSWORD" \
+            -alias "$ALIAS" \
+            -v > "$CHECK_FILE" 2>&1; then
+            echo "::error::The keystore opened, but the required alias '$ALIAS' could not be read."
+            echo "Available aliases:"
+            keytool -list \
+              -keystore "$KEYSTORE" \
+              -storepass "$APP_RELEASE_STORE_PASSWORD" \
+              2>/dev/null | awk -F, 'NR > 1 && NF {print "  " $1}'
+            echo "Keytool diagnostic:"
+            cat "$CHECK_FILE"
+            exit 1
+          fi
+
+          if ! grep -q "Entry type: PrivateKeyEntry" "$CHECK_FILE"; then
+            echo "::error::The alias '$ALIAS' exists but is not a PrivateKeyEntry."
+            echo "Keytool entry details:"
+            grep -E "Alias name:|Entry type:" "$CHECK_FILE" || true
+            exit 1
+          fi
+
+          echo "PASS: The required alias exists and contains a private key."
+
+          echo "Step 3/3: Checking the private-key password..."
+
+          if ! keytool -certreq \
             -keystore "$KEYSTORE" \
             -storepass "$APP_RELEASE_STORE_PASSWORD" \
             -keypass "$APP_RELEASE_KEY_PASSWORD" \
             -alias "$ALIAS" \
-            -file /tmp/corepals-signing-check.csr \
-            >/dev/null
+            -file "$CSR_FILE" \
+            > "$CHECK_FILE" 2>&1; then
+            echo "::error::The alias is valid, but private-key access failed with the configured key password."
+            echo "For this PKCS12 keystore, the store and key passwords may need to match."
+            echo "Keytool diagnostic:"
+            cat "$CHECK_FILE"
+            exit 1
+          fi
 
-          if [ ! -s /tmp/corepals-signing-check.csr ]; then
+          if [ ! -s "$CSR_FILE" ]; then
             echo "::error::Private-key validation did not produce a certificate request."
             exit 1
           fi
 
-          echo "PASS: Private key is accessible with the configured key password."
-          echo "PASS: Release signing credentials are ready for Fastlane."
+          echo "PASS: The private key is accessible."
+          echo "PASS: All release signing checks passed."
 
       - name: Create production environment file
         env:
