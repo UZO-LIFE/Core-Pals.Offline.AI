@@ -360,12 +360,11 @@ jobs:
           ruby-version: '3.2.11'
           bundler-cache: false
 
-      - name: Update Ruby lockfile and install Fastlane dependencies
+      - name: Install Fastlane dependencies
         run: |
           set -euo pipefail
           ruby --version
           bundle --version
-          bundle lock --ruby
           bundle install --jobs 4 --retry 3
 
       - name: Build signed production APK with Fastlane
