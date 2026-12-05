@@ -97,6 +97,12 @@ jobs:
           test -s .github/actions/setup-hexagon-sdk/action.yml
           test -s .github/actions/setup-ccache/action.yml
 
+      - name: Fix postinstall script permissions
+        run: |
+          set -euo pipefail
+          chmod +x scripts/postinstall.sh
+          test -x scripts/postinstall.sh
+
       - name: Install project dependencies
         run: yarn install --frozen-lockfile
 
